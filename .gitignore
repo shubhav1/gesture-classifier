@@ -1,0 +1,12 @@
+# ipn hands landmarks are ~2.5gb and cc by 4.0, can be redownloaded by user
+data/
+
+# model checkpoints and results from train.py
+runs/
+
+__pycache__/
+*.pyc
+.DS_Store
+.venv/
+venv/
+.ipynb_checkpoints/

@@ -1,0 +1,13 @@
+[project]
+name = "gesture-classifier"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+    "certifi>=2026.11.20",
+    "lightgbm>=4.7.0",
+    "mediapipe==1.2.3",
+    "numpy>=2.5.5",
+    "opencv-contrib-python==5.0.0.93",
+    "scikit-learn>=1.10.0",
+    "torch>=2.16.0",
+]
