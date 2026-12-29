@@ -6,6 +6,7 @@ import pickle
 import collections
 import threading
 import queue
+import subprocess
 import ssl
 import urllib.request
 import certifi
@@ -22,9 +23,9 @@ import models
 
 # usage: python live.py <run>   run = a folder in runs/, e.g. tcn_aug, gru, tcn. press q to quit
 # webcam -> mediapipe hand points -> last 64 frames -> window_features -> model -> smoothing -> label on screen
-# tcn_aug is the chosen model: best IPN val macro-F1 (0.724), best on own recordings (0.589 vs 0.47-0.57 for the rest),
-# and the fastest (~1 ms/window). fine-tuning starts from it
-run = sys.argv[1] if len(sys.argv) > 1 else 'tcn_aug'
+# tcn_aug_ft is the default: tcn_aug (best IPN val 0.724, fastest at ~1 ms/window) fine-tuned on own recordings by finetune.py.
+# misses far fewer of my gestures (21% -> 8% on held-out own sessions) and worked a lot better live
+run = sys.argv[1] if len(sys.argv) > 1 else 'tcn_aug_ft'
 
 camera = 0 # which camera. the iphone (continuity camera) can show up too, check the size printed at startup
 width, height = 1280, 720 # asked of the camera, it may give something else. aspect is read off every frame anyway
@@ -37,7 +38,19 @@ hold = 3 # same gesture this many predictions in a row (~0.4s at stride 4) befor
 cooldown = 1.0 # seconds after a click/throw/zoom before another one can fire, so one gesture isnt reported twice
 poses = {1, 2} # pointing is held, not done once: shown for as long as it lasts, no cooldown
 show_for = 1.5 # seconds an event label stays on screen
-show_timing = True # print ms per step every ~2s, to find what holds the loop under 30fps (camera alone does 30)
+# computer actions: gesture class id -> script in actions/, run with osascript. each script says what it does and which
+# macOS setting it needs. all of them need VS Code / Terminal allowed in system settings > privacy & security > accessibility
+actions_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'actions')
+actions = {
+    2: 'open_spotify.applescript', # point 2 fingers
+    5: 'minimize.applescript', # throw up
+    8: 'go_to_desktop.applescript', # throw right
+    9: 'open_google.applescript', # open twice
+    11: 'split_with_claude.applescript', # double click 2 fingers
+    12: 'zoom_in.applescript', # zoom in
+    13: 'zoom_out.applescript', # zoom out
+}
+show_timing = False # True prints ms per step every ~2s, to find what holds the loop under 30fps (camera alone does 30)
 mp_gpu = True # mediapipe on the mac gpu (metal): ~9 vs ~17 ms/frame on cpu. falls back to cpu if the gpu wont start
 show_every = 2 # refresh the window every 2nd frame. cv2.waitKey costs ~15 ms on macOS whatever the window size, and doing it
                # every frame (plus mediapipe) went over the 33 ms budget and halved the fps. the model still sees every frame
@@ -119,6 +132,8 @@ reader_thread.start()
 buf = collections.deque(maxlen=8 * window) # (time, landmarks [21, 3], is_left, hand found), enough history even at a low fps
 recent = collections.deque(maxlen=hold) # last few (class, prob) predictions
 event, event_time, last_fire = None, -1e9, -1e9 # what to show, when it was last seen, when the last click/throw/zoom fired
+fired = None # the gesture that last fired. it can't fire again until a prediction says something else: a long gesture
+             # (open twice runs ~2s) kept being recognized past the cooldown and fired twice, opening two google windows
 frame_times = collections.deque(maxlen=30)
 n, last_ts = 0, -1
 live_text = '' # top 3 raw predictions, bottom of the screen
@@ -174,15 +189,19 @@ while True:
         mask = np.array([buf[i][3] for i in idx])
         probs = predict(window_features(lm, is_left, mask, aspect))
         recent.append((probs.argmax(), probs.max()))
+        if probs.argmax() != fired:
+            fired = None # the gesture is over (something else was predicted), it can fire again next time
 
         # smoothing: same confident gesture `hold` times in a row
         c = recent[0][0]
         if len(recent) == hold and c != 0 and all(r[0] == c and r[1] >= threshold for r in recent):
-            if c in poses:
+            if c in poses and c not in actions: # a pose with an action fires once like any gesture, then not again until it ends
                 event, event_time = c, now
-            elif now - last_fire > cooldown:
-                event, event_time, last_fire = c, now, now
-                print(f'{time.strftime("%H:%M:%S")}  {classes[c]}  ({recent[-1][1]:.2f})')
+            elif now - last_fire > cooldown and c != fired:
+                event, event_time, last_fire, fired = c, now, now, c
+                print(f'{time.strftime("%H:%M:%S")}  {classes[c]}  ({recent[-1][1]:.2f})' + (f'  -> {actions[c]}' if c in actions else ''))
+                if c in actions:
+                    subprocess.Popen(['osascript', os.path.join(actions_dir, actions[c])]) # doesnt wait for it, the camera loop keeps going
 
     t3 = time.perf_counter()
     if probs is not None:

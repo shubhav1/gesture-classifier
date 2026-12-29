@@ -1,8 +1,13 @@
-# ipn hands landmarks are ~2.5gb and cc by 4.0, can be redownloaded by user
-data/
+# ipn hands landmarks are ~2.5gb and cc by 4.0, can be redownloaded by user. own recordings stay local too,
+# only the recording instructions are kept
+data/*
+!data/own/
+data/own/*
+!data/own/README.md
 
-# model checkpoints and results from train.py
-runs/
+# model checkpoints and results from train.py. only the chosen model is kept, so live.py runs from a fresh clone
+runs/*
+!runs/tcn_aug_ft/
 
 __pycache__/
 *.pyc
