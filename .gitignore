@@ -10,3 +10,6 @@ __pycache__/
 .venv/
 venv/
 .ipynb_checkpoints/
+
+# personal claude code permissions
+.claude/settings.local.json
